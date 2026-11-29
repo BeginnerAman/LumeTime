@@ -45,7 +45,7 @@ class FocusQuickTileService : TileService() {
         } else {
             tile.state = Tile.STATE_INACTIVE
             tile.label = "LumeTime Focus"
-            if (Build.VERSION_CODES.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = "Tap to start"
             }
         }
