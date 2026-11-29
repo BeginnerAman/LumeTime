@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_focus"
+        android:enabled="true"
+        android:icon="@drawable/ic_clock"
+        android:shortcutShortLabel="@string/shortcut_focus_short"
+        android:shortcutLongLabel="@string/shortcut_focus_long">
+        <intent
+            android:action="com.lumetime.app.SHORTCUT_FOCUS"
+            android:targetPackage="com.lumetime.app"
+            android:targetClass="com.lumetime.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_desk_clock"
+        android:enabled="true"
+        android:icon="@drawable/ic_amoled_moon"
+        android:shortcutShortLabel="@string/shortcut_desk_short"
+        android:shortcutLongLabel="@string/shortcut_desk_long">
+        <intent
+            android:action="com.lumetime.app.SHORTCUT_DESK"
+            android:targetPackage="com.lumetime.app"
+            android:targetClass="com.lumetime.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_add_countdown"
+        android:enabled="true"
+        android:icon="@drawable/ic_add"
+        android:shortcutShortLabel="@string/shortcut_add_short"
+        android:shortcutLongLabel="@string/shortcut_add_long">
+        <intent
+            android:action="com.lumetime.app.SHORTCUT_ADD"
+            android:targetPackage="com.lumetime.app"
+            android:targetClass="com.lumetime.app.MainActivity" />
+    </shortcut>
+</shortcuts>

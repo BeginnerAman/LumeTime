@@ -59,10 +59,9 @@ object WidgetStudioDialog {
             binding.studioPreviewCard.setBackgroundResource(
                 WidgetPrefs.resolveBackgroundRes(selectedStyle, selectedOpacity)
             )
-            val isDarkWidget = selectedStyle == WidgetPrefs.WidgetGlassStyle.DARK
-            binding.tvPreviewTag.setTextColor(
-                if (isDarkWidget) 0xFF67E8F9.toInt() else 0xFF0284C7.toInt()
-            )
+            val isDarkWidget = selectedStyle.isDarkSurface()
+            val accentColor = WidgetPrefs.resolveAccentColor(context, selectedStyle)
+            binding.tvPreviewTag.setTextColor(accentColor)
             binding.tvPreviewDays.text =
                 String.format(Locale.US, "%d days left", yearProgress.daysLeft)
             binding.tvPreviewDays.setTextColor(
@@ -83,6 +82,7 @@ object WidgetStudioDialog {
             binding.styleSwitchContainer.background = ThemeManager.pillDrawable(context, palette)
             listOf(
                 binding.btnStyleDark to WidgetPrefs.WidgetGlassStyle.DARK,
+                binding.btnStyleAmoled to WidgetPrefs.WidgetGlassStyle.AMOLED,
                 binding.btnStyleFrost to WidgetPrefs.WidgetGlassStyle.FROST
             ).forEach { (btn, style) ->
                 val active = style == selectedStyle

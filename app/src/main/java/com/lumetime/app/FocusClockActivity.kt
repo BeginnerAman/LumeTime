@@ -18,11 +18,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.lumetime.app.core.FocusTimerEngine
 import com.lumetime.app.core.PrecisionClockTicker
 import com.lumetime.app.core.ReminderScheduler
+import com.lumetime.app.core.StandbyBurnInProtector
 import com.lumetime.app.core.TimeCalculator
 import com.lumetime.app.core.TimerAlertManager
 import com.lumetime.app.data.CountdownStore
+import com.lumetime.app.data.FocusTimerStore
 import com.lumetime.app.databinding.ActivityFocusClockBinding
 import com.lumetime.app.model.CountdownItem
 import com.lumetime.app.model.RepeatRule
@@ -57,6 +60,7 @@ class FocusClockActivity : AppCompatActivity() {
     private var firstRender: Boolean = true
     private var lastChecklistRenderKey: String = ""
     private var wasActivePreviously: Boolean = false
+    private var lastShiftMinuteBucket: Long = -1L
 
     private var basePadLeft = 0
     private var basePadTop = 0
@@ -143,6 +147,26 @@ class FocusClockActivity : AppCompatActivity() {
         FocusAnimations.attachGlassPress(binding.btnKeepAwake, 0.94f)
         FocusAnimations.attachGlassPress(binding.btnFocusShare, 0.92f)
         FocusAnimations.attachGlassPress(binding.btnFocusEdit, 0.92f)
+        FocusAnimations.attachGlassPress(binding.btnFocusStartSprint, 0.95f)
+
+        binding.btnFocusStartSprint.setOnClickListener { view ->
+            val item = currentItem ?: return@setOnClickListener
+            ThemeManager.performTapHaptic(view)
+            val updated = FocusTimerEngine.startFocusForGoal(
+                snapshot = FocusTimerStore.load(this),
+                countdownId = item.id,
+                countdownTitle = item.title,
+                durationMillis = FocusTimerEngine.DEFAULT_POMODORO_MILLIS,
+                nowMillis = System.currentTimeMillis()
+            )
+            FocusTimerStore.save(this, updated)
+            TimerAlertManager.syncFocusAlarm(this, updated)
+            Toast.makeText(
+                this,
+                "25m Focus started for ${item.title}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 
         binding.btnFocusBack.setOnClickListener {
             ThemeManager.performTapHaptic(it)
@@ -151,7 +175,10 @@ class FocusClockActivity : AppCompatActivity() {
 
         binding.btnFocusPureBlack.setOnClickListener {
             ThemeManager.performSoftTick(it)
-            ThemeManager.togglePureBlackForClock(this)
+            val isLandscape =
+                resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            ThemeManager.cycleClockSurfaceMode(this, isLandscape)
+            lastShiftMinuteBucket = -1L
             applyTheme()
             renderCountdown(System.currentTimeMillis(), animate = false)
         }
@@ -230,10 +257,7 @@ class FocusClockActivity : AppCompatActivity() {
     }
 
     private fun applyTheme() {
-        val palette = ThemeManager.getPalette(
-            this,
-            forcePureBlack = ThemeManager.resolvePureBlackForClock(this)
-        )
+        val (clockMode, palette) = ThemeManager.getClockPalette(this)
         ThemeManager.applySystemBars(this, palette)
         ThemeManager.applyAmbientBackground(binding.focusRoot, palette, animate = false)
         binding.focusAmbientGlow.setThemePalette(palette)
@@ -247,7 +271,13 @@ class FocusClockActivity : AppCompatActivity() {
         binding.btnFocusEdit.background = ThemeManager.pillDrawable(this, palette)
         binding.btnFocusEdit.setColorFilter(palette.textPrimary)
 
-        if (palette.isPureBlack) {
+        binding.tvFocusPureBlackLabel.text = clockMode.pillLabel
+        if (palette.isNightRed) {
+            binding.btnFocusPureBlack.background =
+                ThemeManager.tintedTagDrawable(this, palette, palette.accent)
+            binding.ivFocusPureBlackIcon.setColorFilter(palette.accent)
+            binding.tvFocusPureBlackLabel.setTextColor(palette.accent)
+        } else if (palette.isPureBlack) {
             binding.btnFocusPureBlack.background = ThemeManager.activeChipDrawable(this, palette)
             binding.ivFocusPureBlackIcon.setColorFilter(Color.WHITE)
             binding.tvFocusPureBlackLabel.setTextColor(Color.WHITE)
@@ -270,8 +300,9 @@ class FocusClockActivity : AppCompatActivity() {
         val itemAccent = runCatching {
             Color.parseColor(currentItem?.accentHex ?: "")
         }.getOrDefault(palette.accent)
+        val effectiveAccent = if (palette.isNightRed) palette.accent else itemAccent
         binding.focusCard.background =
-            ThemeManager.accentedCardDrawable(this, palette, itemAccent, isHero = true)
+            ThemeManager.accentedCardDrawable(this, palette, effectiveAccent, isHero = true)
         binding.tvFocusTitle.setTextColor(palette.textPrimary)
         binding.tvFocusNote.setTextColor(palette.textSecondary)
         binding.tvFocusRingPercent.setTextColor(palette.textPrimary)
@@ -281,7 +312,11 @@ class FocusClockActivity : AppCompatActivity() {
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val digitSp = if (isLandscape) 30f else 32f
         val digitBg = if (palette.isPureBlack) Color.BLACK else palette.glassPill
-        val digitStroke = if (palette.isPureBlack) 0x26FFFFFF else palette.glassStroke
+        val digitStroke = when {
+            palette.isNightRed -> 0x33FF453A
+            palette.isPureBlack -> 0x22FFFFFF
+            else -> palette.glassStroke
+        }
         listOf(
             binding.focusRollingDays,
             binding.focusRollingHours,
@@ -292,7 +327,8 @@ class FocusClockActivity : AppCompatActivity() {
                 bg = digitBg,
                 stroke = digitStroke,
                 text = palette.textPrimary,
-                textSizeSp = digitSp
+                textSizeSp = digitSp,
+                pureBlack = palette.isPureBlack
             )
         }
         listOf(
@@ -301,17 +337,32 @@ class FocusClockActivity : AppCompatActivity() {
             binding.tvFocusUnitMin,
             binding.tvFocusUnitSec
         ).forEach { it.setTextColor(palette.textTertiary) }
+        if (!palette.isPureBlack) {
+            binding.focusCard.animate().translationX(0f).translationY(0f).setDuration(200L).start()
+        }
     }
 
     private fun renderCountdown(now: Long, animate: Boolean) {
         val item = currentItem ?: return
-        val palette = ThemeManager.getPalette(
-            this,
-            forcePureBlack = ThemeManager.resolvePureBlackForClock(this)
-        )
+        val (_, palette) = ThemeManager.getClockPalette(this)
         val breakdown = TimeCalculator.calculateBreakdown(item, now)
         val itemAccent = runCatching { Color.parseColor(item.accentHex) }.getOrDefault(palette.accent)
-        val displayAccent = if (breakdown.isExpired) palette.textTertiary else itemAccent
+        val displayAccent = when {
+            breakdown.isExpired -> palette.textTertiary
+            palette.isNightRed -> palette.accent
+            else -> itemAccent
+        }
+        val minuteBucket = now / 60_000L
+        if (palette.isPureBlack && minuteBucket != lastShiftMinuteBucket) {
+            lastShiftMinuteBucket = minuteBucket
+            val (dxDp, dyDp) = StandbyBurnInProtector.computePixelOffsetDp(now)
+            val d = resources.displayMetrics.density
+            binding.focusCard.animate()
+                .translationX(dxDp * d)
+                .translationY(dyDp * d)
+                .setDuration(350L)
+                .start()
+        }
 
         val repeatText = when (item.repeatRule) {
             RepeatRule.YEARLY -> " • YEARLY"
@@ -372,11 +423,15 @@ class FocusClockActivity : AppCompatActivity() {
 
         binding.tvFocusTotalHours.background = ThemeManager.tagDrawable(this, palette)
         binding.tvFocusTotalHours.setTextColor(displayAccent)
+        val focusNote = if (item.focusedMinutes > 0) " • ${item.focusedMinutes}m focused" else ""
         binding.tvFocusTotalHours.text = when {
-            breakdown.isExpired -> "Target Reached"
-            breakdown.isCountUp -> String.format(Locale.US, "+%,d total hours", breakdown.totalHours)
-            else -> String.format(Locale.US, "%,d total hours left", breakdown.totalHours)
+            breakdown.isExpired -> "Target Reached$focusNote"
+            breakdown.isCountUp -> String.format(Locale.US, "+%,d total hours%s", breakdown.totalHours, focusNote)
+            else -> String.format(Locale.US, "%,d total hours left%s", breakdown.totalHours, focusNote)
         }
+        binding.btnFocusStartSprint.background =
+            ThemeManager.tintedTagDrawable(this, palette, displayAccent)
+        binding.btnFocusStartSprint.setTextColor(displayAccent)
 
         val prefix = if (breakdown.isCountUp) "Started " else "Target • "
         binding.tvFocusTargetDate.text = prefix + dateFormat.format(Date(breakdown.effectiveTargetMillis))

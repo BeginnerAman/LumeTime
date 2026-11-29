@@ -123,6 +123,14 @@ object PersonalizeDialog {
                 if (profile.useAwakeDayForTodayPulse) palette.accent else palette.textTertiary
             )
 
+            val autoAmoled = ThemeManager.isAutoLandscapeAmoled(context)
+            binding.rowAutoLandscapeAmoled.background = ThemeManager.pillDrawable(context, palette)
+            binding.tvAutoLandscapeAmoledLabel.setTextColor(palette.textPrimary)
+            binding.tvAutoLandscapeAmoledStatus.text = if (autoAmoled) "AMOLED" else "GLASS"
+            binding.tvAutoLandscapeAmoledStatus.setTextColor(
+                if (autoAmoled) palette.accent else palette.textTertiary
+            )
+
             binding.awakeHoursRow.visibility =
                 if (profile.useAwakeDayForTodayPulse) View.VISIBLE else View.GONE
             binding.btnWakeHour.background = ThemeManager.pillDrawable(context, palette)
@@ -169,6 +177,11 @@ object PersonalizeDialog {
         binding.rowAwakePulseToggle.setOnClickListener {
             ThemeManager.performSoftTick(it)
             profile = profile.copy(useAwakeDayForTodayPulse = !profile.useAwakeDayForTodayPulse)
+            render()
+        }
+        binding.rowAutoLandscapeAmoled.setOnClickListener {
+            ThemeManager.performSoftTick(it)
+            ThemeManager.setAutoLandscapeAmoled(context, !ThemeManager.isAutoLandscapeAmoled(context))
             render()
         }
         binding.btnWakeHour.setOnClickListener {

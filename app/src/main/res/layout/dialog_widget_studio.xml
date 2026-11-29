@@ -117,6 +117,19 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/btnStyleAmoled"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="AMOLED"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/btnStyleFrost"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"

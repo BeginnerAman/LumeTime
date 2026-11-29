@@ -177,6 +177,20 @@ class CountdownStore(
     }
 
     @Synchronized
+    fun addFocusedMinutes(countdownId: String, minutes: Int): List<CountdownItem> {
+        if (countdownId.isBlank() || minutes <= 0) return loadAll()
+        val list = ensureLoadedLocked()
+        val idx = list.indexOfFirst { it.id == countdownId }
+        if (idx < 0) return list.toList()
+        val updated = list.toMutableList()
+        val current = updated[idx]
+        updated[idx] = current.copy(focusedMinutes = (current.focusedMinutes + minutes).coerceAtLeast(0))
+        cachedItems = updated
+        persistLocked(updated)
+        return updated.toList()
+    }
+
+    @Synchronized
     fun resetMilestone(
         id: String,
         nowMillis: Long = System.currentTimeMillis()

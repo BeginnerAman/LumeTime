@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.os.PowerManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -27,6 +28,24 @@ object ThemeManager {
     private const val KEY_THEME_ID = "selected_theme_id"
     private const val KEY_APPEARANCE = "appearance_mode"
     private const val KEY_DESK_AMOLED = "desk_amoled_mode"
+    private const val KEY_CLOCK_SURFACE_MODE = "clock_surface_mode"
+    private const val KEY_AUTO_LANDSCAPE_AMOLED = "auto_landscape_amoled"
+
+    enum class ClockSurfaceMode(val id: String, val pillLabel: String) {
+        GLASS("glass", "AMOLED"),
+        AMOLED("amoled", "AMOLED ON"),
+        NIGHT_RED("night_red", "Night Red");
+
+        fun next(): ClockSurfaceMode {
+            val all = entries
+            return all[(ordinal + 1) % all.size]
+        }
+
+        companion object {
+            fun fromId(id: String?): ClockSurfaceMode =
+                entries.firstOrNull { it.id == id } ?: GLASS
+        }
+    }
 
     enum class AppearanceMode(val id: String) {
         AUTO("auto"),
@@ -184,6 +203,7 @@ object ThemeManager {
         val theme: AppTheme,
         val isDark: Boolean,
         val isPureBlack: Boolean = false,
+        val isNightRed: Boolean = false,
         val bgTop: Int,
         val bgMid: Int,
         val bgBottom: Int,
@@ -233,29 +253,97 @@ object ThemeManager {
     }
 
     fun isDeskAmoledEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DESK_AMOLED, false)
+        getClockSurfaceMode(context) != ClockSurfaceMode.GLASS
 
     fun setDeskAmoledEnabled(context: Context, enabled: Boolean) {
+        val mode = if (enabled) ClockSurfaceMode.AMOLED else ClockSurfaceMode.GLASS
+        saveClockSurfaceMode(context, mode)
+    }
+
+    fun getClockSurfaceMode(context: Context): ClockSurfaceMode {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_CLOCK_SURFACE_MODE, null)
+        if (!saved.isNullOrBlank()) {
+            return ClockSurfaceMode.fromId(saved)
+        }
+        return if (prefs.getBoolean(KEY_DESK_AMOLED, false)) {
+            ClockSurfaceMode.AMOLED
+        } else {
+            ClockSurfaceMode.GLASS
+        }
+    }
+
+    fun saveClockSurfaceMode(context: Context, mode: ClockSurfaceMode) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_DESK_AMOLED, enabled)
+            .putString(KEY_CLOCK_SURFACE_MODE, mode.id)
+            .putBoolean(KEY_DESK_AMOLED, mode != ClockSurfaceMode.GLASS)
             .apply()
     }
 
-    fun resolvePureBlackForClock(context: Context): Boolean =
-        getSavedAppearance(context) == AppearanceMode.AMOLED || isDeskAmoledEnabled(context)
+    fun isAutoLandscapeAmoled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_LANDSCAPE_AMOLED, true)
+
+    fun setAutoLandscapeAmoled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_LANDSCAPE_AMOLED, enabled)
+            .apply()
+    }
+
+    fun resolveClockSurfaceMode(context: Context, isLandscape: Boolean): ClockSurfaceMode {
+        val savedClockMode = getClockSurfaceMode(context)
+        if (savedClockMode == ClockSurfaceMode.NIGHT_RED) return ClockSurfaceMode.NIGHT_RED
+        if (savedClockMode == ClockSurfaceMode.AMOLED) return ClockSurfaceMode.AMOLED
+        if (getSavedAppearance(context) == AppearanceMode.AMOLED) return ClockSurfaceMode.AMOLED
+        if (isLandscape && isAutoLandscapeAmoled(context)) return ClockSurfaceMode.AMOLED
+        return ClockSurfaceMode.GLASS
+    }
+
+    fun cycleClockSurfaceMode(context: Context, isLandscape: Boolean): ClockSurfaceMode {
+        val currentEffective = resolveClockSurfaceMode(context, isLandscape)
+        val next = currentEffective.next()
+        if (next == ClockSurfaceMode.GLASS) {
+            if (getSavedAppearance(context) == AppearanceMode.AMOLED) {
+                saveAppearance(context, AppearanceMode.DARK)
+            }
+            if (isLandscape && isAutoLandscapeAmoled(context)) {
+                setAutoLandscapeAmoled(context, false)
+            }
+        }
+        saveClockSurfaceMode(context, next)
+        return next
+    }
+
+    fun resolvePureBlackForClock(context: Context): Boolean {
+        val isLandscape =
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return resolveClockSurfaceMode(context, isLandscape) != ClockSurfaceMode.GLASS
+    }
 
     fun togglePureBlackForClock(context: Context): Boolean {
-        return if (getSavedAppearance(context) == AppearanceMode.AMOLED) {
-            saveAppearance(context, AppearanceMode.DARK)
-            setDeskAmoledEnabled(context, false)
-            false
-        } else {
-            val next = !isDeskAmoledEnabled(context)
-            setDeskAmoledEnabled(context, next)
-            next
+        val isLandscape =
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return cycleClockSurfaceMode(context, isLandscape) != ClockSurfaceMode.GLASS
+    }
+
+    fun getClockPalette(context: Context): Pair<ClockSurfaceMode, ThemePalette> {
+        val isLandscape =
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val mode = resolveClockSurfaceMode(context, isLandscape)
+        val palette = when (mode) {
+            ClockSurfaceMode.GLASS -> getPalette(context, forcePureBlack = false, forceNightRed = false)
+            ClockSurfaceMode.AMOLED -> getPalette(context, forcePureBlack = true, forceNightRed = false)
+            ClockSurfaceMode.NIGHT_RED -> getPalette(context, forcePureBlack = true, forceNightRed = true)
         }
+        return mode to palette
+    }
+
+    fun isMotionEnabled(context: Context): Boolean {
+        if (!ValueAnimator.areAnimatorsEnabled()) return false
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isPowerSaveMode != true
     }
 
     fun isDarkActive(context: Context, mode: AppearanceMode = getSavedAppearance(context)): Boolean {
@@ -274,20 +362,59 @@ object ThemeManager {
         context: Context,
         theme: AppTheme = getSavedTheme(context),
         appearance: AppearanceMode = getSavedAppearance(context),
-        forcePureBlack: Boolean = false
+        forcePureBlack: Boolean = false,
+        forceNightRed: Boolean = false
     ): ThemePalette {
-        val pureBlack = forcePureBlack || appearance == AppearanceMode.AMOLED
+        val nightRed = forceNightRed
+        val pureBlack = nightRed || forcePureBlack || appearance == AppearanceMode.AMOLED
         val dark = pureBlack || isDarkActive(context, appearance)
-        val accent = if (dark) theme.darkAccent else theme.lightAccent
-        val accentEnd = if (dark) theme.darkAccentEnd else theme.lightAccentEnd
+        val accent = when {
+            nightRed -> 0xFFFF453A.toInt()
+            dark -> theme.darkAccent
+            else -> theme.lightAccent
+        }
+        val accentEnd = when {
+            nightRed -> 0xFFB91C1C.toInt()
+            dark -> theme.darkAccentEnd
+            else -> theme.lightAccentEnd
+        }
         val accentSoft = withAlpha(accent, if (pureBlack) 0x26 else if (dark) 0x36 else 0x22)
 
         return when {
+            nightRed -> {
+                ThemePalette(
+                    theme = theme,
+                    isDark = true,
+                    isPureBlack = true,
+                    isNightRed = true,
+                    bgTop = Color.BLACK,
+                    bgMid = Color.BLACK,
+                    bgBottom = Color.BLACK,
+                    glassSurface = Color.BLACK,
+                    glassHeroSurface = Color.BLACK,
+                    glassSurfaceStrong = 0xFF0A0202.toInt(),
+                    glassPill = Color.BLACK,
+                    glassStroke = 0x33FF453A,
+                    glassHeroStroke = 0x4DFF453A,
+                    textPrimary = 0xFFFF5A52.toInt(),
+                    textSecondary = 0xFFB83A35.toInt(),
+                    textTertiary = 0xFF7D2724.toInt(),
+                    accent = accent,
+                    accentEnd = accentEnd,
+                    accentSoft = accentSoft,
+                    dotFuture = 0x24FF453A,
+                    progressTrack = 0x1EFF453A,
+                    warningAmber = 0xFFFF453A.toInt(),
+                    urgentCoral = 0xFFFF453A.toInt()
+                )
+            }
+
             pureBlack -> {
                 ThemePalette(
                     theme = theme,
                     isDark = true,
                     isPureBlack = true,
+                    isNightRed = false,
                     bgTop = Color.BLACK,
                     bgMid = Color.BLACK,
                     bgBottom = Color.BLACK,

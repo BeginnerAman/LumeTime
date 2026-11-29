@@ -53,11 +53,11 @@ class TimePulseGridWidgetProvider : AppWidgetProvider() {
             val style = WidgetPrefs.getGlassStyle(context)
             val opacity = WidgetPrefs.getOpacity(context)
             val bgRes = WidgetPrefs.resolveBackgroundRes(style, opacity)
-            val isDark = style == WidgetPrefs.WidgetGlassStyle.DARK
+            val isDark = style.isDarkSurface()
 
             val primaryText = if (isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
             val secondaryText = if (isDark) 0xFFB8C4D9.toInt() else 0xFF475569.toInt()
-            val accentText = if (isDark) 0xFF67E8F9.toInt() else 0xFF0284C7.toInt()
+            val accentText = WidgetPrefs.resolveAccentColor(context, style)
 
             val dateLabel = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(now))
             val launchPending = PendingIntent.getActivity(

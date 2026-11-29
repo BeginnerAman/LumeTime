@@ -22,7 +22,11 @@ data class FocusTimerSnapshot(
     val stopwatchStartMillis: Long = 0L,
     val stopwatchAccumulatedMillis: Long = 0L,
     val isStopwatchRunning: Boolean = false,
-    val lapsMillis: List<Long> = emptyList()
+    val lapsMillis: List<Long> = emptyList(),
+    val linkedCountdownId: String? = null,
+    val linkedCountdownTitle: String? = null,
+    val completedFocusRounds: Int = 0,
+    val isBreakSession: Boolean = false
 )
 
 /**
@@ -37,7 +41,11 @@ object FocusTimerEngine {
     const val LONG_BREAK_MILLIS: Long = 15L * TimeCalculator.MILLIS_PER_MINUTE
     private const val MAX_DURATION_MILLIS: Long = 180L * TimeCalculator.MILLIS_PER_MINUTE
 
-    fun selectPreset(snapshot: FocusTimerSnapshot, durationMillis: Long): FocusTimerSnapshot {
+    fun selectPreset(
+        snapshot: FocusTimerSnapshot,
+        durationMillis: Long,
+        isBreak: Boolean = durationMillis == SHORT_BREAK_MILLIS || durationMillis == LONG_BREAK_MILLIS
+    ): FocusTimerSnapshot {
         val safeDuration = durationMillis.coerceIn(TimeCalculator.MILLIS_PER_MINUTE, MAX_DURATION_MILLIS)
         return snapshot.copy(
             timerDurationMillis = safeDuration,
@@ -45,7 +53,80 @@ object FocusTimerEngine {
             timerTargetEndMillis = 0L,
             isTimerRunning = false,
             completedLogged = false,
-            completedAcknowledged = true
+            completedAcknowledged = true,
+            isBreakSession = isBreak
+        )
+    }
+
+    fun startFocusForGoal(
+        snapshot: FocusTimerSnapshot,
+        countdownId: String?,
+        countdownTitle: String?,
+        durationMillis: Long,
+        nowMillis: Long
+    ): FocusTimerSnapshot {
+        val label = countdownTitle?.trim()?.take(22)?.ifBlank { null } ?: "Deep Focus"
+        return snapshot.copy(
+            activeTab = FocusToolTab.TIMER,
+            sessionLabel = label,
+            linkedCountdownId = countdownId,
+            linkedCountdownTitle = countdownTitle,
+            timerDurationMillis = durationMillis.coerceIn(TimeCalculator.MILLIS_PER_MINUTE, MAX_DURATION_MILLIS),
+            timerRemainingMillis = durationMillis.coerceIn(TimeCalculator.MILLIS_PER_MINUTE, MAX_DURATION_MILLIS),
+            timerTargetEndMillis = nowMillis + durationMillis.coerceIn(TimeCalculator.MILLIS_PER_MINUTE, MAX_DURATION_MILLIS),
+            isTimerRunning = true,
+            completedLogged = false,
+            completedAcknowledged = true,
+            isBreakSession = false
+        )
+    }
+
+    fun suggestedBreakMillis(snapshot: FocusTimerSnapshot): Long {
+        val nextRoundCount = snapshot.completedFocusRounds.coerceAtLeast(1)
+        return if (nextRoundCount % 4 == 0) LONG_BREAK_MILLIS else SHORT_BREAK_MILLIS
+    }
+
+    fun startRecommendedBreak(snapshot: FocusTimerSnapshot, nowMillis: Long): FocusTimerSnapshot {
+        val breakMillis = suggestedBreakMillis(snapshot)
+        return snapshot.copy(
+            activeTab = FocusToolTab.TIMER,
+            timerDurationMillis = breakMillis,
+            timerRemainingMillis = breakMillis,
+            timerTargetEndMillis = nowMillis + breakMillis,
+            isTimerRunning = true,
+            completedLogged = false,
+            completedAcknowledged = true,
+            isBreakSession = true
+        )
+    }
+
+    fun startExtendFocus(snapshot: FocusTimerSnapshot, minutes: Int, nowMillis: Long): FocusTimerSnapshot {
+        val extendMillis = (minutes.coerceIn(1, 60)).toLong() * TimeCalculator.MILLIS_PER_MINUTE
+        return snapshot.copy(
+            activeTab = FocusToolTab.TIMER,
+            timerDurationMillis = extendMillis,
+            timerRemainingMillis = extendMillis,
+            timerTargetEndMillis = nowMillis + extendMillis,
+            isTimerRunning = true,
+            completedLogged = false,
+            completedAcknowledged = true,
+            isBreakSession = false
+        )
+    }
+
+    fun completeTimerSnapshot(snapshot: FocusTimerSnapshot): FocusTimerSnapshot {
+        val nextRounds = if (snapshot.isBreakSession) {
+            snapshot.completedFocusRounds
+        } else {
+            snapshot.completedFocusRounds + 1
+        }
+        return snapshot.copy(
+            isTimerRunning = false,
+            timerRemainingMillis = 0L,
+            timerTargetEndMillis = 0L,
+            completedLogged = true,
+            completedAcknowledged = false,
+            completedFocusRounds = nextRounds
         )
     }
 

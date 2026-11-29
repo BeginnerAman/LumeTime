@@ -53,6 +53,7 @@ class YearDotMatrixView @JvmOverloads constructor(
     }
 
     fun startPulse() {
+        if (!ThemeManager.isMotionEnabled(context)) return
         if (pulseAnimator?.isRunning == true) return
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1_800L

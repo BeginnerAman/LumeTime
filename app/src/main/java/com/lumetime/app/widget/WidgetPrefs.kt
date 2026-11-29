@@ -2,6 +2,7 @@ package com.lumetime.app.widget
 
 import android.content.Context
 import com.lumetime.app.R
+import com.lumetime.app.ui.ThemeManager
 
 /**
  * Appearance and behavior preferences for LumeTime Home Screen Widgets.
@@ -16,7 +17,10 @@ object WidgetPrefs {
 
     enum class WidgetGlassStyle(val id: String, val label: String) {
         DARK("dark", "Dark Glass"),
+        AMOLED("amoled", "AMOLED"),
         FROST("frost", "Frost Light");
+
+        fun isDarkSurface(): Boolean = this == DARK || this == AMOLED
 
         companion object {
             fun fromId(id: String?): WidgetGlassStyle =
@@ -91,12 +95,34 @@ object WidgetPrefs {
         setHeroTargetId(context, appWidgetId, null)
     }
 
+    fun resolveAccentColor(context: Context, style: WidgetGlassStyle): Int {
+        val theme = ThemeManager.getSavedTheme(context)
+        return if (style.isDarkSurface()) theme.darkAccent else theme.lightAccent
+    }
+
+    fun resolveIconBadgeRes(style: WidgetGlassStyle): Int = when (style) {
+        WidgetGlassStyle.AMOLED -> R.drawable.bg_widget_icon_amoled
+        WidgetGlassStyle.DARK -> R.drawable.bg_widget_icon_dark
+        WidgetGlassStyle.FROST -> R.drawable.bg_widget_icon_light
+    }
+
+    fun resolveRowBackgroundRes(style: WidgetGlassStyle): Int = when (style) {
+        WidgetGlassStyle.AMOLED -> R.drawable.bg_widget_row_amoled
+        WidgetGlassStyle.DARK -> R.drawable.bg_widget_row_dark
+        WidgetGlassStyle.FROST -> R.drawable.bg_widget_row_light
+    }
+
     fun resolveBackgroundRes(style: WidgetGlassStyle, opacity: WidgetOpacity): Int {
         return when (style) {
             WidgetGlassStyle.DARK -> when (opacity) {
                 WidgetOpacity.FROSTED -> R.drawable.bg_widget_dark_frosted
                 WidgetOpacity.BALANCED -> R.drawable.bg_widget_dark_balanced
                 WidgetOpacity.CLEAR -> R.drawable.bg_widget_dark_clear
+            }
+            WidgetGlassStyle.AMOLED -> when (opacity) {
+                WidgetOpacity.FROSTED -> R.drawable.bg_widget_amoled_frosted
+                WidgetOpacity.BALANCED -> R.drawable.bg_widget_amoled_balanced
+                WidgetOpacity.CLEAR -> R.drawable.bg_widget_amoled_clear
             }
             WidgetGlassStyle.FROST -> when (opacity) {
                 WidgetOpacity.FROSTED -> R.drawable.bg_widget_light_frosted

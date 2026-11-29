@@ -223,7 +223,14 @@ class CountdownAdapter(
                 RepeatRule.NONE -> ""
             }
             val modeTag = if (breakdown.isCountUp) "Since " else ""
-            binding.tvItemMeta.text = "$modeTag$formattedDate$repeatTag"
+            val focusTag = if (item.focusedMinutes >= 60) {
+                " • ${item.focusedMinutes / 60}h ${item.focusedMinutes % 60}m focused"
+            } else if (item.focusedMinutes > 0) {
+                " • ${item.focusedMinutes}m focused"
+            } else {
+                ""
+            }
+            binding.tvItemMeta.text = "$modeTag$formattedDate$repeatTag$focusTag"
             binding.tvItemMeta.setTextColor(pal.textTertiary)
 
             val formatted = CountdownDisplayFormatter.format(breakdown, displayFormat)

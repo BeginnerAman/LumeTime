@@ -30,6 +30,7 @@ class RollingDigitView @JvmOverloads constructor(
     private var bgColor: Int = 0x7A1A2542.toInt()
     private var strokeColor: Int = 0x4DFFFFFF
     private var textColor: Int = 0xFFF8FAFC.toInt()
+    private var pureBlackTile: Boolean = false
     private var shaderDirty: Boolean = true
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -57,10 +58,17 @@ class RollingDigitView @JvmOverloads constructor(
         splitLinePaint.strokeWidth = (1f * density).coerceAtLeast(1f)
     }
 
-    fun setStyle(bg: Int, stroke: Int, text: Int, textSizeSp: Float = 24f) {
+    fun setStyle(
+        bg: Int,
+        stroke: Int,
+        text: Int,
+        textSizeSp: Float = 24f,
+        pureBlack: Boolean = false
+    ) {
         bgColor = bg
         strokeColor = stroke
         textColor = text
+        pureBlackTile = pureBlack
         bgPaint.color = bgColor
         strokePaint.color = strokeColor
         textPaint.textSize = TypedValue.applyDimension(
@@ -126,15 +134,17 @@ class RollingDigitView @JvmOverloads constructor(
             )
         }
 
-        // Base frosted glass body
+        // Base frosted glass or pure AMOLED black body
         canvas.drawRoundRect(boundsRect, corner, corner, bgPaint)
 
-        // Top-half horology glass reflection
-        canvas.save()
-        topHalfRect.set(inset, inset, w - inset, h * 0.5f)
-        canvas.clipRect(topHalfRect)
-        canvas.drawRoundRect(boundsRect, corner, corner, topSheenPaint)
-        canvas.restore()
+        // Top-half horology glass reflection (skipped on true #000000 AMOLED)
+        if (!pureBlackTile) {
+            canvas.save()
+            topHalfRect.set(inset, inset, w - inset, h * 0.5f)
+            canvas.clipRect(topHalfRect)
+            canvas.drawRoundRect(boundsRect, corner, corner, topSheenPaint)
+            canvas.restore()
+        }
 
         // Specular rim border
         canvas.drawRoundRect(boundsRect, corner, corner, strokePaint)

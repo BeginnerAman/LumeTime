@@ -59,7 +59,8 @@ data class CountdownItem(
     val note: String = "",
     val checkInCount: Int = 0,
     val lastCheckInDayKey: String = "",
-    val checklist: List<ChecklistStep> = emptyList()
+    val checklist: List<ChecklistStep> = emptyList(),
+    val focusedMinutes: Int = 0
 ) {
     fun resolveIcon(): CountdownIcon = CountdownIcon.fromStored(emoji, category)
 }

@@ -81,4 +81,12 @@
     <string name="focus_target_reached_toast">Target reached for %s!</string>
     <string name="pure_black_label">AMOLED</string>
     <string name="pure_black_desc">Toggle Pure Black AMOLED mode</string>
+    <string name="shortcut_focus_short">Focus</string>
+    <string name="shortcut_focus_long">Open Focus Timer</string>
+    <string name="shortcut_desk_short">Desk Clock</string>
+    <string name="shortcut_desk_long">Launch StandBy Desk Clock</string>
+    <string name="shortcut_add_short">New Timer</string>
+    <string name="shortcut_add_long">Create New Countdown</string>
+    <string name="qs_tile_focus_label">LumeTime Focus</string>
+    <string name="focus_on_goal_btn">Focus 25m on this</string>
 </resources>

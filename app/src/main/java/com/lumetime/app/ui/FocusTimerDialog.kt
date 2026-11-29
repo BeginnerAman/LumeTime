@@ -12,10 +12,13 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.lumetime.app.core.FocusAmbientSoundEngine
 import com.lumetime.app.core.FocusTimerEngine
 import com.lumetime.app.core.FocusTimerSnapshot
 import com.lumetime.app.core.FocusToolTab
+import com.lumetime.app.core.TimeCalculator
 import com.lumetime.app.core.TimerAlertManager
+import com.lumetime.app.data.CountdownStore
 import com.lumetime.app.data.FocusTimerStore
 import com.lumetime.app.data.PersonalProfilePrefs
 import com.lumetime.app.databinding.DialogFocusTimerBinding
@@ -75,7 +78,7 @@ object FocusTimerDialog {
             val height = ThemeManager.dp(context, 30f).toInt()
             val gap = ThemeManager.dp(context, 7f).toInt()
             sessionLabels.forEach { label ->
-                val selected = snapshot.sessionLabel == label
+                val selected = snapshot.linkedCountdownId == null && snapshot.sessionLabel == label
                 val chip = TextView(context).apply {
                     text = label
                     textSize = 11f
@@ -93,7 +96,47 @@ object FocusTimerDialog {
                     setTextColor(if (selected) palette.accent else palette.textSecondary)
                     setOnClickListener {
                         ThemeManager.performSoftTick(it)
-                        snapshot = snapshot.copy(sessionLabel = label)
+                        snapshot = snapshot.copy(
+                            sessionLabel = label,
+                            linkedCountdownId = null,
+                            linkedCountdownTitle = null
+                        )
+                        saveAndNotify(syncAlarm = snapshot.isTimerRunning)
+                        renderLabels()
+                    }
+                }
+                binding.timerLabelsContainer.addView(chip)
+            }
+
+            // Linkable active countdown goals so focused minutes build up per goal
+            val goalItems = CountdownStore.create(context).loadAll()
+                .filter { !TimeCalculator.calculateBreakdown(it, System.currentTimeMillis()).isExpired }
+                .take(5)
+            goalItems.forEach { goal ->
+                val selected = snapshot.linkedCountdownId == goal.id
+                val shortName = goal.title.trim().take(18)
+                val chip = TextView(context).apply {
+                    text = "#$shortName"
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setPadding(padH, 0, padH, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        height
+                    ).apply { marginEnd = gap }
+                    background = if (selected) {
+                        ThemeManager.tintedTagDrawable(context, palette, palette.accent)
+                    } else {
+                        ThemeManager.pillDrawable(context, palette)
+                    }
+                    setTextColor(if (selected) palette.accent else palette.textSecondary)
+                    setOnClickListener {
+                        ThemeManager.performSoftTick(it)
+                        snapshot = snapshot.copy(
+                            sessionLabel = shortName,
+                            linkedCountdownId = goal.id,
+                            linkedCountdownTitle = goal.title
+                        )
                         saveAndNotify(syncAlarm = snapshot.isTimerRunning)
                         renderLabels()
                     }
@@ -229,6 +272,18 @@ object FocusTimerDialog {
             }
         }
 
+        fun renderSoundChip() {
+            val playing = FocusAmbientSoundEngine.isPlaying()
+            binding.btnToggleAmbientNoise.background = if (playing) {
+                ThemeManager.tintedTagDrawable(context, palette, palette.accent)
+            } else {
+                ThemeManager.pillDrawable(context, palette)
+            }
+            binding.btnToggleAmbientNoise.setTextColor(if (playing) palette.accent else palette.textSecondary)
+            binding.btnToggleAmbientNoise.text =
+                if (playing) "Warm Noise: ON" else "Warm Noise: Off"
+        }
+
         fun renderStaticControls() {
             val isTimerTab = snapshot.activeTab == FocusToolTab.TIMER
             binding.panelFocusTimer.visibility = if (isTimerTab) View.VISIBLE else View.GONE
@@ -261,6 +316,7 @@ object FocusTimerDialog {
             renderPresets()
             renderLabels()
             renderLaps()
+            renderSoundChip()
         }
 
         fun renderDynamicTick() {
@@ -270,25 +326,26 @@ object FocusTimerDialog {
                 val completedMins = ((snapshot.timerDurationMillis + 30_000L) / 60_000L)
                     .toInt()
                     .coerceAtLeast(1)
-                if (!snapshot.completedLogged) {
+                if (!snapshot.completedLogged && !snapshot.isBreakSession) {
                     PersonalProfilePrefs.recordFocusSession(context, completedMins, now)
+                    snapshot.linkedCountdownId?.let { goalId ->
+                        CountdownStore.create(context).addFocusedMinutes(goalId, completedMins)
+                    }
                 }
-                snapshot = snapshot.copy(
-                    isTimerRunning = false,
-                    timerRemainingMillis = 0L,
-                    timerTargetEndMillis = 0L,
-                    completedLogged = true,
-                    completedAcknowledged = false
-                )
+                snapshot = FocusTimerEngine.completeTimerSnapshot(snapshot)
                 saveAndNotify(syncAlarm = true)
                 if (!completionCelebrated) {
                     completionCelebrated = true
                     ThemeManager.performTapHaptic(binding.root)
                     TimerAlertManager.playCompletionChimeAndVibrate(context)
+                    val breakMins = (FocusTimerEngine.suggestedBreakMillis(snapshot) /
+                        TimeCalculator.MILLIS_PER_MINUTE).toInt().coerceAtLeast(5)
                     TimerAlertManager.showFocusCompleteNotification(
-                        context,
-                        snapshot.sessionLabel,
-                        completedMins
+                        context = context,
+                        label = snapshot.sessionLabel,
+                        durationMinutes = completedMins,
+                        suggestedBreakMinutes = breakMins,
+                        isBreakFinished = snapshot.isBreakSession
                     )
                 }
             }
@@ -310,14 +367,23 @@ object FocusTimerDialog {
 
             binding.tvTimerReadout.text = FocusTimerEngine.formatMmSs(remaining)
             binding.tvTimerReadout.setTextColor(palette.textPrimary)
+            val roundTag = "R${snapshot.completedFocusRounds + 1}"
             binding.tvTimerStatus.text = when {
-                remaining == 0L -> "SESSION DONE"
-                snapshot.isTimerRunning -> snapshot.sessionLabel.uppercase(Locale.US)
-                remaining < snapshot.timerDurationMillis -> "PAUSED"
-                else -> snapshot.sessionLabel.uppercase(Locale.US)
+                remaining == 0L -> "SESSION DONE • $roundTag"
+                snapshot.isBreakSession && snapshot.isTimerRunning -> "BREAK • $roundTag"
+                snapshot.isTimerRunning -> "$roundTag • ${snapshot.sessionLabel.uppercase(Locale.US)}"
+                remaining < snapshot.timerDurationMillis -> "PAUSED • $roundTag"
+                else -> "$roundTag • ${snapshot.sessionLabel.uppercase(Locale.US)}"
             }
             binding.tvTimerStatus.setTextColor(ringColor)
+            val breakMins = (FocusTimerEngine.suggestedBreakMillis(snapshot) /
+                TimeCalculator.MILLIS_PER_MINUTE).toInt().coerceAtLeast(5)
             binding.btnStartBreakQuick.visibility = if (remaining == 0L) View.VISIBLE else View.GONE
+            binding.btnStartBreakQuick.text = if (snapshot.isBreakSession) {
+                "Break Complete! Tap for 25m Focus"
+            } else {
+                "Session Done! Tap for ${breakMins}m Break"
+            }
             binding.btnStartBreakQuick.background = ThemeManager.tintedTagDrawable(
                 context,
                 palette,
@@ -382,15 +448,28 @@ object FocusTimerDialog {
         binding.btnStartBreakQuick.setOnClickListener {
             ThemeManager.performTapHaptic(it)
             completionCelebrated = false
-            snapshot = FocusTimerEngine.selectPreset(
-                snapshot.copy(sessionLabel = "Short Break"),
-                FocusTimerEngine.SHORT_BREAK_MILLIS
-            )
-            snapshot = FocusTimerEngine.toggleTimer(snapshot, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            snapshot = if (snapshot.isBreakSession) {
+                FocusTimerEngine.startFocusForGoal(
+                    snapshot = snapshot,
+                    countdownId = snapshot.linkedCountdownId,
+                    countdownTitle = snapshot.linkedCountdownTitle,
+                    durationMillis = FocusTimerEngine.DEFAULT_POMODORO_MILLIS,
+                    nowMillis = now
+                )
+            } else {
+                FocusTimerEngine.startRecommendedBreak(snapshot, now)
+            }
             onRequestNotificationPermission?.invoke()
             saveAndNotify()
             renderStaticControls()
             renderDynamicTick()
+        }
+
+        binding.btnToggleAmbientNoise.setOnClickListener {
+            ThemeManager.performSoftTick(it)
+            FocusAmbientSoundEngine.toggle()
+            renderSoundChip()
         }
 
         binding.btnTimerMinusFive.setOnClickListener {
@@ -444,6 +523,7 @@ object FocusTimerDialog {
 
         dialog.setOnDismissListener {
             handler.removeCallbacks(tickRunnable)
+            FocusAmbientSoundEngine.stop()
         }
 
         renderStaticControls()

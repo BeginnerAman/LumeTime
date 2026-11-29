@@ -1,11 +1,9 @@
 package com.lumetime.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,9 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.lumetime.app.model.CountdownMode
 import com.lumetime.app.core.FocusTimerEngine
 import com.lumetime.app.core.PrecisionClockTicker
@@ -51,6 +47,7 @@ import com.lumetime.app.ui.DateCalculatorDialog
 import com.lumetime.app.ui.FilterChipAdapter
 import com.lumetime.app.ui.FocusAnimations
 import com.lumetime.app.ui.FocusTimerDialog
+import com.lumetime.app.ui.MainSwipeController
 import com.lumetime.app.ui.PersonalizeDialog
 import com.lumetime.app.ui.ShareCardGenerator
 import com.lumetime.app.ui.ThemeManager
@@ -215,6 +212,45 @@ class MainActivity : AppCompatActivity() {
         reloadCountdowns(animateHeroRoll = false)
         applyNavTab(animate = false)
         applyTheme(animate = false)
+        handleShortcutIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_SHORTCUT_FOCUS -> {
+                activeNavTab = NavTab.STUDIO
+                applyNavTab(animate = false)
+                binding.root.post { openFocusTimerDialog() }
+            }
+            ACTION_SHORTCUT_DESK -> {
+                startActivity(DeskClockActivity.createIntent(this))
+            }
+            ACTION_SHORTCUT_ADD -> {
+                activeNavTab = NavTab.TIMERS
+                applyNavTab(animate = false)
+                binding.root.post { openEditor(null) }
+            }
+        }
+    }
+
+    private fun openFocusTimerDialog() {
+        FocusTimerDialog.show(
+            context = this,
+            palette = ThemeManager.getPalette(this),
+            onStateChanged = {
+                val now = System.currentTimeMillis()
+                reloadCountdowns(animateHeroRoll = false, forceReloadFromDisk = true)
+                updateQuickToolsBar(now)
+                updatePersonalizedHeader(now)
+            },
+            onRequestNotificationPermission = { ensureNotificationPermission() }
+        )
     }
 
     override fun onStart() {
@@ -323,113 +359,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun attachCardSwipeGestures() {
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val swipeRect = RectF()
-        val corner = ThemeManager.dp(this, 22f)
-        val iconSize = ThemeManager.dp(this, 22f).toInt()
-        val iconInset = ThemeManager.dp(this, 20f).toInt()
-        val bottomMargin = ThemeManager.dp(this, 12f)
-
-        val callback = object : ItemTouchHelper.SimpleCallback(
-            0,
-            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
-        ) {
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ): Boolean = false
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                val pos = viewHolder.bindingAdapterPosition
-                val item = countdownAdapter.currentList.getOrNull(pos) ?: return
-                ThemeManager.performTapHaptic(viewHolder.itemView)
-
-                if (direction == ItemTouchHelper.LEFT) {
-                    store.delete(item.id)
-                    ReminderScheduler.cancelForItem(this@MainActivity, item.id)
-                    allItems = store.loadAll()
-                    recentlyDeletedItem = item
-                    showUndoBanner(item.title)
-                    reloadCountdowns(animateHeroRoll = false)
-                    WidgetScheduler.refreshAllWidgets(this@MainActivity)
+        MainSwipeController.attach(
+            context = this,
+            recyclerView = binding.rvCountdowns,
+            adapter = countdownAdapter,
+            onSwipeDelete = { item ->
+                store.delete(item.id)
+                ReminderScheduler.cancelForItem(this, item.id)
+                allItems = store.loadAll()
+                recentlyDeletedItem = item
+                showUndoBanner(item.title)
+                reloadCountdowns(animateHeroRoll = false)
+                WidgetScheduler.refreshAllWidgets(this)
+            },
+            onSwipeRightAction = { item ->
+                if (item.mode == CountdownMode.COUNT_UP) {
+                    allItems = store.checkInMilestone(item.id)
+                    Toast.makeText(
+                        this,
+                        "Checked in for \"${item.title}\"",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 } else {
-                    if (item.mode == CountdownMode.COUNT_UP) {
-                        allItems = store.checkInMilestone(item.id)
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Checked in for \"${item.title}\"",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        allItems = store.togglePin(item.id)
-                    }
-                    reloadCountdowns(animateHeroRoll = false)
-                    WidgetScheduler.refreshAllWidgets(this@MainActivity)
+                    allItems = store.togglePin(item.id)
                 }
+                reloadCountdowns(animateHeroRoll = false)
+                WidgetScheduler.refreshAllWidgets(this)
             }
-
-            override fun onChildDraw(
-                c: Canvas,
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                dX: Float,
-                dY: Float,
-                actionState: Int,
-                isCurrentlyActive: Boolean
-            ) {
-                val itemView = viewHolder.itemView
-                val palette = ThemeManager.getPalette(this@MainActivity)
-                val pos = viewHolder.bindingAdapterPosition
-                val item = countdownAdapter.currentList.getOrNull(pos)
-
-                if (dX < -8f) {
-                    bgPaint.color = ThemeManager.withAlpha(palette.urgentCoral, 0x38)
-                    swipeRect.set(
-                        itemView.left.toFloat(),
-                        itemView.top.toFloat(),
-                        itemView.right.toFloat(),
-                        (itemView.bottom.toFloat() - bottomMargin).coerceAtLeast(itemView.top.toFloat())
-                    )
-                    c.drawRoundRect(swipeRect, corner, corner, bgPaint)
-
-                    ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_delete)?.let { icon ->
-                        val cy = ((swipeRect.top + swipeRect.bottom) * 0.5f).toInt()
-                        val right = itemView.right - iconInset
-                        icon.setTint(palette.urgentCoral)
-                        icon.setBounds(right - iconSize, cy - iconSize / 2, right, cy + iconSize / 2)
-                        icon.draw(c)
-                    }
-                } else if (dX > 8f) {
-                    val accent = item?.let {
-                        runCatching { Color.parseColor(it.accentHex) }.getOrDefault(palette.accent)
-                    } ?: palette.accent
-                    bgPaint.color = ThemeManager.withAlpha(accent, 0x38)
-                    swipeRect.set(
-                        itemView.left.toFloat(),
-                        itemView.top.toFloat(),
-                        itemView.right.toFloat(),
-                        (itemView.bottom.toFloat() - bottomMargin).coerceAtLeast(itemView.top.toFloat())
-                    )
-                    c.drawRoundRect(swipeRect, corner, corner, bgPaint)
-
-                    val resId = if (item?.mode == CountdownMode.COUNT_UP) {
-                        R.drawable.ic_check
-                    } else {
-                        R.drawable.ic_pin
-                    }
-                    ContextCompat.getDrawable(this@MainActivity, resId)?.let { icon ->
-                        val cy = ((swipeRect.top + swipeRect.bottom) * 0.5f).toInt()
-                        val left = itemView.left + iconInset
-                        icon.setTint(accent)
-                        icon.setBounds(left, cy - iconSize / 2, left + iconSize, cy + iconSize / 2)
-                        icon.draw(c)
-                    }
-                }
-                super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
-            }
-        }
-        ItemTouchHelper(callback).attachToRecyclerView(binding.rvCountdowns)
+        )
     }
 
     private fun setupInteractions() {
@@ -527,35 +484,18 @@ class MainActivity : AppCompatActivity() {
             ThemeManager.performTapHaptic(view)
             ThemePickerDialog.show(this) { _, _ ->
                 applyTheme(animate = true)
+                WidgetScheduler.refreshAllWidgets(this)
             }
         }
 
         binding.btnFocusTimerTool.setOnClickListener { view ->
             ThemeManager.performTapHaptic(view)
-            FocusTimerDialog.show(
-                context = this,
-                palette = ThemeManager.getPalette(this),
-                onStateChanged = {
-                    val now = System.currentTimeMillis()
-                    updateQuickToolsBar(now)
-                    updatePersonalizedHeader(now)
-                },
-                onRequestNotificationPermission = { ensureNotificationPermission() }
-            )
+            openFocusTimerDialog()
         }
 
         binding.cardLiveFocusBanner.setOnClickListener { view ->
             ThemeManager.performSoftTick(view)
-            FocusTimerDialog.show(
-                context = this,
-                palette = ThemeManager.getPalette(this),
-                onStateChanged = {
-                    val now = System.currentTimeMillis()
-                    updateQuickToolsBar(now)
-                    updatePersonalizedHeader(now)
-                },
-                onRequestNotificationPermission = { ensureNotificationPermission() }
-            )
+            openFocusTimerDialog()
         }
 
         binding.btnLiveSessionPrimary.setOnClickListener { view ->
@@ -593,11 +533,7 @@ class MainActivity : AppCompatActivity() {
             var snap = FocusTimerStore.load(this)
             snap = if (!snap.completedAcknowledged && snap.timerRemainingMillis == 0L) {
                 ensureNotificationPermission()
-                val breakSnap = FocusTimerEngine.selectPreset(
-                    snap.copy(sessionLabel = "Short Break"),
-                    FocusTimerEngine.SHORT_BREAK_MILLIS
-                )
-                FocusTimerEngine.toggleTimer(breakSnap, now)
+                FocusTimerEngine.startRecommendedBreak(snap, now)
             } else if (snap.isTimerRunning || snap.timerRemainingMillis < snap.timerDurationMillis) {
                 FocusTimerEngine.adjustMinutes(snap, 5, now)
             } else {
@@ -1077,17 +1013,15 @@ class MainActivity : AppCompatActivity() {
         // Detect completion even when FocusTimerDialog bottom sheet is closed!
         if (timerState.isTimerRunning && FocusTimerEngine.isTimerCompleted(timerState, now)) {
             val mins = ((timerState.timerDurationMillis + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
-            if (!timerState.completedLogged) {
+            if (!timerState.completedLogged && !timerState.isBreakSession) {
                 PersonalProfilePrefs.recordFocusSession(this, mins, now)
+                timerState.linkedCountdownId?.let { goalId ->
+                    allItems = store.addFocusedMinutes(goalId, mins)
+                    refreshListOnly()
+                }
                 updatePersonalizedHeader(now)
             }
-            timerState = timerState.copy(
-                isTimerRunning = false,
-                timerRemainingMillis = 0L,
-                timerTargetEndMillis = 0L,
-                completedLogged = true,
-                completedAcknowledged = false
-            )
+            timerState = FocusTimerEngine.completeTimerSnapshot(timerState)
             FocusTimerStore.save(this, timerState)
             TimerAlertManager.cancelFocusTimerAlarm(this)
             TimerAlertManager.playCompletionChimeAndVibrate(this)
@@ -1160,10 +1094,13 @@ class MainActivity : AppCompatActivity() {
 
             when {
                 justFinished -> {
-                    binding.tvLiveSessionStatus.text = "TIME'S UP • ${timerState.sessionLabel.uppercase(Locale.US)} COMPLETE"
+                    val breakMins = (FocusTimerEngine.suggestedBreakMillis(timerState) /
+                        TimeCalculator.MILLIS_PER_MINUTE).toInt().coerceAtLeast(5)
+                    val roundNum = timerState.completedFocusRounds.coerceAtLeast(1)
+                    binding.tvLiveSessionStatus.text = "ROUND $roundNum DONE • ${timerState.sessionLabel.uppercase(Locale.US)}"
                     binding.tvLiveSessionTime.text = "00:00"
                     binding.btnLiveSessionPrimary.text = "Log & OK"
-                    binding.btnLiveSessionSecondary.text = "5m Break"
+                    binding.btnLiveSessionSecondary.text = "${breakMins}m Break"
                     binding.btnLiveSessionDismiss.text = "Reset"
                     binding.pbLiveSession.visibility = View.VISIBLE
                     binding.pbLiveSession.setProgress(1f)
@@ -1327,12 +1264,17 @@ class MainActivity : AppCompatActivity() {
             val done = item.checklist.count { it.done }
             " • $done/${item.checklist.size} steps"
         } else ""
+        val focusSummary = if (item.focusedMinutes >= 60) {
+            " • ${item.focusedMinutes / 60}h ${item.focusedMinutes % 60}m focused"
+        } else if (item.focusedMinutes > 0) {
+            " • ${item.focusedMinutes}m focused"
+        } else ""
         val noteSummary = if (item.note.isNotBlank()) " • ${item.note}" else ""
 
         if (breakdown.isCountUp) {
             binding.heroProgressBar.visibility = View.GONE
             binding.tvHeroMeta.text =
-                "Started ${heroMetaDateFormat.format(Date(breakdown.effectiveTargetMillis))}$stepsSummary$noteSummary"
+                "Started ${heroMetaDateFormat.format(Date(breakdown.effectiveTargetMillis))}$stepsSummary$focusSummary$noteSummary"
         } else {
             binding.heroProgressBar.visibility = View.VISIBLE
             binding.heroProgressBar.setColors(
@@ -1344,16 +1286,21 @@ class MainActivity : AppCompatActivity() {
             val pct = (breakdown.progress * 100f)
             binding.tvHeroMeta.text = String.format(
                 Locale.US,
-                "%s • %.0f%% elapsed%s%s",
+                "%s • %.0f%% elapsed%s%s%s",
                 heroMetaDateFormat.format(Date(breakdown.effectiveTargetMillis)),
                 pct,
                 stepsSummary,
+                focusSummary,
                 noteSummary
             )
         }
     }
 
     companion object {
+        const val ACTION_SHORTCUT_FOCUS = "com.lumetime.app.SHORTCUT_FOCUS"
+        const val ACTION_SHORTCUT_DESK = "com.lumetime.app.SHORTCUT_DESK"
+        const val ACTION_SHORTCUT_ADD = "com.lumetime.app.SHORTCUT_ADD"
+
         private const val KEY_METRIC_MODE = "metric_mode"
         private const val KEY_PULSE_SCOPE = "pulse_scope"
         private const val KEY_SORT_MODE = "sort_mode"

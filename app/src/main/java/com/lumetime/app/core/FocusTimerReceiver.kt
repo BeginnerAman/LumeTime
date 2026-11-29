@@ -3,6 +3,7 @@ package com.lumetime.app.core
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.lumetime.app.data.CountdownStore
 import com.lumetime.app.data.FocusTimerStore
 import com.lumetime.app.data.PersonalProfilePrefs
 
@@ -27,20 +28,26 @@ class FocusTimerReceiver : BroadcastReceiver() {
             .toInt()
             .coerceAtLeast(1)
 
-        if (!snapshot.completedLogged) {
+        if (!snapshot.completedLogged && !snapshot.isBreakSession) {
             PersonalProfilePrefs.recordFocusSession(context, durationMins, now)
+            snapshot.linkedCountdownId?.let { goalId ->
+                CountdownStore.create(context).addFocusedMinutes(goalId, durationMins)
+            }
         }
 
-        snapshot = snapshot.copy(
-            isTimerRunning = false,
-            timerRemainingMillis = 0L,
-            timerTargetEndMillis = 0L,
-            completedLogged = true,
-            completedAcknowledged = false
-        )
+        snapshot = FocusTimerEngine.completeTimerSnapshot(snapshot)
         FocusTimerStore.save(context, snapshot)
 
+        val breakMins = (FocusTimerEngine.suggestedBreakMillis(snapshot) / TimeCalculator.MILLIS_PER_MINUTE)
+            .toInt()
+            .coerceAtLeast(5)
         TimerAlertManager.playCompletionChimeAndVibrate(context)
-        TimerAlertManager.showFocusCompleteNotification(context, sessionLabel, extraMinutes.coerceAtLeast(durationMins))
+        TimerAlertManager.showFocusCompleteNotification(
+            context = context,
+            label = sessionLabel,
+            durationMinutes = extraMinutes.coerceAtLeast(durationMins),
+            suggestedBreakMinutes = breakMins,
+            isBreakFinished = snapshot.isBreakSession
+        )
     }
 }

@@ -14,6 +14,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.lumetime.app.core.FocusTimerEngine
 import com.lumetime.app.core.PrecisionClockTicker
+import com.lumetime.app.core.StandbyBurnInProtector
 import com.lumetime.app.core.TimeCalculator
 import com.lumetime.app.core.TimerAlertManager
 import com.lumetime.app.data.CountdownStore
@@ -40,6 +41,7 @@ class DeskClockActivity : AppCompatActivity() {
 
     private var keepAwake: Boolean = true
     private var firstRender: Boolean = true
+    private var lastShiftMinuteBucket: Long = -1L
     private var basePadLeft = 0
     private var basePadTop = 0
     private var basePadRight = 0
@@ -92,8 +94,12 @@ class DeskClockActivity : AppCompatActivity() {
         }
         binding.btnDeskPureBlack.setOnClickListener {
             ThemeManager.performSoftTick(it)
-            ThemeManager.togglePureBlackForClock(this)
+            val isLandscape =
+                resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            ThemeManager.cycleClockSurfaceMode(this, isLandscape)
+            lastShiftMinuteBucket = -1L
             applyTheme()
+            renderClock(System.currentTimeMillis(), System.currentTimeMillis(), animate = false)
         }
         binding.btnDeskKeepAwake.setOnClickListener {
             ThemeManager.performSoftTick(it)
@@ -103,10 +109,7 @@ class DeskClockActivity : AppCompatActivity() {
         }
         binding.deskFocusStrip.setOnClickListener {
             ThemeManager.performSoftTick(it)
-            val palette = ThemeManager.getPalette(
-                this,
-                forcePureBlack = ThemeManager.resolvePureBlackForClock(this)
-            )
+            val (_, palette) = ThemeManager.getClockPalette(this)
             FocusTimerDialog.show(this, palette) {
                 renderClock(System.currentTimeMillis(), System.currentTimeMillis(), animate = false)
             }
@@ -153,8 +156,7 @@ class DeskClockActivity : AppCompatActivity() {
     }
 
     private fun applyTheme() {
-        val pureBlack = ThemeManager.resolvePureBlackForClock(this)
-        val palette = ThemeManager.getPalette(this, forcePureBlack = pureBlack)
+        val (clockMode, palette) = ThemeManager.getClockPalette(this)
         ThemeManager.applySystemBars(this, palette)
         ThemeManager.applyAmbientBackground(binding.deskClockRoot, palette, animate = false)
         binding.deskAmbientGlow.setThemePalette(palette)
@@ -162,7 +164,13 @@ class DeskClockActivity : AppCompatActivity() {
         binding.btnDeskBack.background = ThemeManager.pillDrawable(this, palette)
         binding.btnDeskBack.setColorFilter(palette.textPrimary)
 
-        if (palette.isPureBlack) {
+        binding.tvDeskPureBlackLabel.text = clockMode.pillLabel
+        if (palette.isNightRed) {
+            binding.btnDeskPureBlack.background =
+                ThemeManager.tintedTagDrawable(this, palette, palette.accent)
+            binding.ivDeskPureBlackIcon.setColorFilter(palette.accent)
+            binding.tvDeskPureBlackLabel.setTextColor(palette.accent)
+        } else if (palette.isPureBlack) {
             binding.btnDeskPureBlack.background = ThemeManager.activeChipDrawable(this, palette)
             binding.ivDeskPureBlackIcon.setColorFilter(Color.WHITE)
             binding.tvDeskPureBlackLabel.setTextColor(Color.WHITE)
@@ -200,16 +208,24 @@ class DeskClockActivity : AppCompatActivity() {
             36f
         }
         val digitBg = if (palette.isPureBlack) Color.BLACK else palette.glassPill
-        val digitStroke = if (palette.isPureBlack) 0x26FFFFFF else palette.glassStroke
+        val digitStroke = when {
+            palette.isNightRed -> 0x33FF453A
+            palette.isPureBlack -> 0x22FFFFFF
+            else -> palette.glassStroke
+        }
         listOf(binding.deskRollingHour, binding.deskRollingMinute, binding.deskRollingSecond)
             .forEach { roller ->
                 roller.setStyle(
                     bg = digitBg,
                     stroke = digitStroke,
                     text = palette.textPrimary,
-                    textSizeSp = digitSp
+                    textSizeSp = digitSp,
+                    pureBlack = palette.isPureBlack
                 )
             }
+        if (!palette.isPureBlack) {
+            binding.deskClockCard.animate().translationX(0f).translationY(0f).setDuration(200L).start()
+        }
     }
 
     private fun renderClock(snappedNow: Long, rawNow: Long, animate: Boolean) {
@@ -244,19 +260,28 @@ class DeskClockActivity : AppCompatActivity() {
             profile.dailyFocusGoalMinutes
         )
 
+        val minuteBucket = snappedNow / 60_000L
+        if (ThemeManager.getClockPalette(this).second.isPureBlack && minuteBucket != lastShiftMinuteBucket) {
+            lastShiftMinuteBucket = minuteBucket
+            val (dxDp, dyDp) = StandbyBurnInProtector.computePixelOffsetDp(snappedNow)
+            val d = resources.displayMetrics.density
+            binding.deskClockCard.animate()
+                .translationX(dxDp * d)
+                .translationY(dyDp * d)
+                .setDuration(350L)
+                .start()
+        }
+
         var timerSnap = FocusTimerStore.load(this)
         if (timerSnap.isTimerRunning && FocusTimerEngine.isTimerCompleted(timerSnap, rawNow)) {
             val mins = ((timerSnap.timerDurationMillis + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
-            if (!timerSnap.completedLogged) {
+            if (!timerSnap.completedLogged && !timerSnap.isBreakSession) {
                 PersonalProfilePrefs.recordFocusSession(this, mins, rawNow)
+                timerSnap.linkedCountdownId?.let { goalId ->
+                    CountdownStore.create(this).addFocusedMinutes(goalId, mins)
+                }
             }
-            timerSnap = timerSnap.copy(
-                isTimerRunning = false,
-                timerRemainingMillis = 0L,
-                timerTargetEndMillis = 0L,
-                completedLogged = true,
-                completedAcknowledged = false
-            )
+            timerSnap = FocusTimerEngine.completeTimerSnapshot(timerSnap)
             FocusTimerStore.save(this, timerSnap)
             TimerAlertManager.cancelFocusTimerAlarm(this)
             TimerAlertManager.playCompletionChimeAndVibrate(this)

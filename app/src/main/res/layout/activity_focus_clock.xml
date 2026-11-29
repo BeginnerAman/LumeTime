@@ -325,6 +325,20 @@
                 android:layout_marginTop="10dp"
                 android:textSize="13sp" />
 
+            <TextView
+                android:id="@+id/btnFocusStartSprint"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:text="@string/focus_on_goal_btn"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
             <!-- Interactive Prep Checklist (when item has steps) -->
             <LinearLayout
                 android:id="@+id/focusChecklistSection"

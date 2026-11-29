@@ -76,7 +76,16 @@ object TimerAlertManager {
         if (canExact) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndMillis, pending)
         } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetEndMillis, pending)
+            val showPending = PendingIntent.getActivity(
+                context,
+                FOCUS_NOTIFICATION_ID,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(targetEndMillis, showPending),
+                pending
+            )
         }
     }
 
@@ -111,7 +120,9 @@ object TimerAlertManager {
     fun showFocusCompleteNotification(
         context: Context,
         label: String,
-        durationMinutes: Int
+        durationMinutes: Int,
+        suggestedBreakMinutes: Int = 5,
+        isBreakFinished: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -133,16 +144,54 @@ object TimerAlertManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val breakPending = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 10,
+            Intent(context, FocusTimerActionReceiver::class.java).apply {
+                action = FocusTimerActionReceiver.ACTION_START_BREAK
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val extendPending = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 11,
+            Intent(context, FocusTimerActionReceiver::class.java).apply {
+                action = FocusTimerActionReceiver.ACTION_EXTEND_5M
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val dismissPending = PendingIntent.getBroadcast(
+            context,
+            FOCUS_NOTIFICATION_ID + 12,
+            Intent(context, FocusTimerActionReceiver::class.java).apply {
+                action = FocusTimerActionReceiver.ACTION_DISMISS
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val cleanLabel = label.trim().ifEmpty { "Focus Session" }
+        val title = if (isBreakFinished) {
+            "Break Over • Back to $cleanLabel"
+        } else {
+            "Timer Complete • $cleanLabel"
+        }
+        val text = if (isBreakFinished) {
+            "Recharge complete! Ready for another focused sprint."
+        } else {
+            "$durationMinutes min finished! Start a ${suggestedBreakMinutes}m break or add +5m."
+        }
         val notification = NotificationCompat.Builder(context, ALERTS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_clock)
-            .setContentTitle("Timer Complete • $cleanLabel")
-            .setContentText("$durationMinutes min finished! Tap to log or start your break.")
+            .setContentTitle(title)
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(tapPending)
+            .addAction(0, "${suggestedBreakMinutes}m Break", breakPending)
+            .addAction(0, "+5m Focus", extendPending)
+            .addAction(0, "Dismiss", dismissPending)
             .build()
 
         NotificationManagerCompat.from(context).notify(FOCUS_NOTIFICATION_ID, notification)

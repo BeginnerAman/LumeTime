@@ -56,12 +56,13 @@ private class ListWidgetFactory(
 
         val now = System.currentTimeMillis()
         val breakdown = TimeCalculator.calculateBreakdown(item, now)
-        val isDark = WidgetPrefs.getGlassStyle(context) == WidgetPrefs.WidgetGlassStyle.DARK
-        val rowBg = if (isDark) R.drawable.bg_widget_row_dark else R.drawable.bg_widget_row_light
-        val iconBadgeBg = if (isDark) R.drawable.bg_widget_icon_dark else R.drawable.bg_widget_icon_light
+        val style = WidgetPrefs.getGlassStyle(context)
+        val isDark = style.isDarkSurface()
+        val rowBg = WidgetPrefs.resolveRowBackgroundRes(style)
+        val iconBadgeBg = WidgetPrefs.resolveIconBadgeRes(style)
         val primaryText = if (isDark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
         val secondaryText = if (isDark) 0xFFB8C4D9.toInt() else 0xFF475569.toInt()
-        val fallbackAccent = if (isDark) 0xFF67E8F9.toInt() else 0xFF0284C7.toInt()
+        val fallbackAccent = WidgetPrefs.resolveAccentColor(context, style)
         val itemAccent = runCatching {
             android.graphics.Color.parseColor(item.accentHex)
         }.getOrDefault(fallbackAccent)

@@ -44,6 +44,7 @@ object CountdownJsonCodec {
                     )
                 }
                 put("checklist", checklistJson)
+                put("focusedMinutes", item.focusedMinutes.coerceAtLeast(0))
             }
             array.put(obj)
         }
@@ -104,7 +105,8 @@ object CountdownJsonCodec {
                     note = obj.optString("note", "").trim(),
                     checkInCount = obj.optInt("checkInCount", 0).coerceAtLeast(0),
                     lastCheckInDayKey = obj.optString("lastCheckInDayKey", "").trim(),
-                    checklist = checklist
+                    checklist = checklist,
+                    focusedMinutes = obj.optInt("focusedMinutes", 0).coerceAtLeast(0)
                 )
             )
         }

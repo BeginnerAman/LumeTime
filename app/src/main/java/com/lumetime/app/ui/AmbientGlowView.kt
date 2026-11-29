@@ -64,7 +64,7 @@ class AmbientGlowView @JvmOverloads constructor(
     }
 
     fun startBreathing() {
-        if (pureBlackMode) return
+        if (pureBlackMode || !ThemeManager.isMotionEnabled(context)) return
         if (breathAnimator?.isRunning == true) return
         breathAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 16_000L

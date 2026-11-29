@@ -23,6 +23,10 @@ object FocusTimerStore {
     private const val KEY_SW_ACCUM = "sw_accum"
     private const val KEY_SW_RUNNING = "sw_running"
     private const val KEY_SW_LAPS = "sw_laps"
+    private const val KEY_LINKED_ID = "linked_countdown_id"
+    private const val KEY_LINKED_TITLE = "linked_countdown_title"
+    private const val KEY_COMPLETED_ROUNDS = "completed_focus_rounds"
+    private const val KEY_IS_BREAK = "is_break_session"
 
     fun load(context: Context): FocusTimerSnapshot {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -46,7 +50,11 @@ object FocusTimerStore {
             stopwatchStartMillis = prefs.getLong(KEY_SW_START, 0L),
             stopwatchAccumulatedMillis = prefs.getLong(KEY_SW_ACCUM, 0L),
             isStopwatchRunning = prefs.getBoolean(KEY_SW_RUNNING, false),
-            lapsMillis = laps
+            lapsMillis = laps,
+            linkedCountdownId = prefs.getString(KEY_LINKED_ID, null)?.takeIf { it.isNotBlank() },
+            linkedCountdownTitle = prefs.getString(KEY_LINKED_TITLE, null)?.takeIf { it.isNotBlank() },
+            completedFocusRounds = prefs.getInt(KEY_COMPLETED_ROUNDS, 0).coerceAtLeast(0),
+            isBreakSession = prefs.getBoolean(KEY_IS_BREAK, false)
         )
     }
 
@@ -65,6 +73,10 @@ object FocusTimerStore {
             .putLong(KEY_SW_ACCUM, snapshot.stopwatchAccumulatedMillis)
             .putBoolean(KEY_SW_RUNNING, snapshot.isStopwatchRunning)
             .putString(KEY_SW_LAPS, snapshot.lapsMillis.joinToString(","))
+            .putString(KEY_LINKED_ID, snapshot.linkedCountdownId)
+            .putString(KEY_LINKED_TITLE, snapshot.linkedCountdownTitle)
+            .putInt(KEY_COMPLETED_ROUNDS, snapshot.completedFocusRounds)
+            .putBoolean(KEY_IS_BREAK, snapshot.isBreakSession)
             .apply()
     }
 }
